@@ -1,17 +1,14 @@
 import gc
-import io
 import os
 import tempfile
 import uuid
-from contextlib import asynccontextmanager
-from typing import Optional
-
 import numpy as np
 import soundfile as sf
 import torch
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
-
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from contextlib import asynccontextmanager
+from typing import Optional
 from app.core import OmniVoiceEngine
 
 engine = OmniVoiceEngine()
@@ -60,11 +57,17 @@ async def voice_design(
         examples=["女，青年，高音调"],
     ),
 ):
-    wav, sr = engine.generate(
+    wav, sr, metrics = engine.generate(
         text=text,
         instruct=instruct,
     )
-    return wav_to_stream(wav, sr)
+    response = wav_to_stream(wav, sr)
+    response.headers["X-RTF"] = str(metrics["rtf"])
+    response.headers["X-TTFT"] = str(metrics["ttft"])
+    response.headers["X-Duration"] = str(metrics["duration"])
+
+    print(f"統計指標：{metrics}")
+    return response
 
 
 # -------------------------
@@ -75,7 +78,7 @@ async def voice_design(
 # -------------------------
 
 
-@app.post("/generate/voice_cloning")
+@app.post("/generate/voice_cloning(default)")
 async def voice_cloning(
     text: str = Form(
         ...,
@@ -97,12 +100,19 @@ async def voice_cloning(
     ref_path = await save_temp_file(ref_audio)
 
     try:
-        wav, sr = engine.generate(
+        wav, sr, metrics = engine.generate(
             text=text,
             ref_audio=ref_path,
             ref_text=ref_text,
         )
-        return wav_to_stream(wav, sr)
+
+        response = wav_to_stream(wav, sr)
+        response.headers["X-RTF"] = str(metrics["rtf"])
+        response.headers["X-TTFT"] = str(metrics["ttft"])
+        response.headers["X-Duration"] = str(metrics["duration"])
+
+        print(f"統計指標：{metrics}")
+        return response
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -120,6 +130,9 @@ async def save_temp_file(upload_file: UploadFile):
         buffer.write(await upload_file.read())
     return tmp_path
 
+# -------------------------
+# 工具函式，進行格式轉換
+# -------------------------
 
 def wav_to_stream(wav, sr):
     # 如果 wav 是 [[...]] 這種格式，我們需要取出裡面的內容

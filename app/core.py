@@ -1,6 +1,5 @@
-import os
-
-import soundfile as sf
+import time
+import numpy as np
 import torch
 from omnivoice import OmniVoice
 
@@ -20,6 +19,30 @@ class OmniVoiceEngine:
     def generate(self, **kwargs):
         if self.model is None:
             raise RuntimeError("模型尚未載入")
+
+        # -------------------------
+        # 加入RTF, TTFT計算
+        # -------------------------
+        request_start = time.perf_counter()
         audio_list = self.model.generate(**kwargs)
+        first_audio_time = time.perf_counter()
+
         wav = audio_list[0]
-        return wav, 24000
+        sr = 24000
+
+        duration = len(wav) / sr
+        print(f"音頻長度: {duration:.4f} 秒")
+
+        ttft = first_audio_time - request_start
+        print(f"TTFT: {ttft:.4f} 秒")
+
+        rtf = inference_time / duration
+        print(f"RTF: {rtf:.4f}")
+
+        metrics = {
+            "ttft": round(ttft, 4),
+            "rtf": round(rtf, 4),
+            "duration": round(duration, 4),
+        }
+
+        return wav, sr, metrics
